@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Loop16 旋律接龍</title>
+<style>
+*{box-sizing:border-box}body{background:#111827;color:#f7f5ed;font:18px Arial,"Noto Sans CJK TC",sans-serif;margin:0}main{width:min(1100px,94%);margin:30px auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header{border-bottom:1px solid #425064;padding-bottom:20px}strong{font-size:36px;letter-spacing:-1px}b,em{color:#70e8ca;font-style:normal}small,label{color:#bfccde;font-size:16px}label{flex:1;min-width:140px}input,select,button{font:inherit;font-weight:bold;color:white;background:#24334a;border:1px solid #50617b;border-radius:7px;padding:12px;width:100%;margin-top:8px}button{cursor:pointer;width:auto;padding:12px 24px}button:hover{border-color:white}button:disabled{opacity:.5}#go{background:#77eed0;color:#10192a;border:0}section{margin:24px 0}.row{align-items:end}#grid{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;margin:16px 0} .col{display:grid;grid-template-rows:repeat(8,23px) 25px;gap:3px;text-align:center;font:bold 15px/24px Arial;color:#afbdd1}.col:nth-child(4n+1){border-left:2px solid #546074;padding-left:3px}i{background:#213046;border-radius:3px}.active i{outline:1px solid white}.active{color:white}#msg{color:#ffc687;margin:13px 0;min-height:25px}summary{cursor:pointer;color:#a9bcd3;font-size:16px}details{margin-top:20px;line-height:1.65}footer{margin-top:14px}#stats{font-size:16px}#play{margin-right:10px}p{font-size:16px}
+</style>
+<main><header><strong><b>Loop16</b>　旋律接龍</strong><small>片頭配樂工作室　 /　 離線神經網路</small></header>
+<section class="row"><label style="flex:1.6">起始音（1 至 4 個）<input id="prefix" value="C D E" maxlength="30"></label><label>片頭長度<select id="secs"><option>6 秒</option><option selected>8 秒</option><option>12 秒</option></select></label><label>變化程度<select id="temp"><option value=".55">穩定</option><option value="1" selected>平衡</option><option value="1.6">自由</option></select></label><label>種子（0–9999）<input id="seed" value="42" type="number" min="0" max="9999"></label><button id="go">生成旋律</button></section>
+<footer><small>可用音名　C　D　E　F　G　A　B　C5</small><small><span style="color:#ffc687">● 起始音</span>　　 <b>● 模型續寫</b>　　 <span style="color:#b9a6ff">● 固定尾音</span></small></footer>
+<div id="grid"></div><footer><div id="stats"></div><div><button id="play" disabled>▶　試聽</button><button id="save" disabled>下載 WAV</button></div></footer>
+<div id="msg" role="status">用空格分隔音名，或直接按「生成旋律」試用。</div>
+<details><summary>模型如何接續旋律？</summary><p>模型用 16 條自編練習旋律學習「前兩音 → 下一音」。變化程度會調整抽樣機率。固定相同輸入、變化程度和種子可重現音序。換一個種子再生成，就能試聽另一種接法。最後一格固定回到 C。每格等長，片頭秒數只影響音長。</p></details></main>
+<script>
+const $=id=>document.getElementById(id), names='C D E F G A B C5'.split(' ');
+const data=['1235345654323211','1358532146542321','3456543234565321','5658534512345321','1765432345654321','3212356856532321','1356543243212321','1234532123456781','5313565346532121','1456543223454321','3568653154323211','2135456534565321','4321356854321321','1236543213532121','1358654345654321','5678765432534321'];
+function rand(s){return ()=>((s=Math.imul(1664525,s)+1013904223>>>0)/4294967296)}
+const r=rand(83), mat=(n,m)=>Array.from({length:n},()=>Array.from({length:m},()=>r()*.4-.2));
+let W=mat(18,12),V=mat(12,8);
+function forward(a,b,t=1){
+ let h=W[a].map((x,i)=>Math.tanh(x+W[b+9][i]));
+ let p=names.map((_,j)=>Math.exp(h.reduce((s,x,i)=>s+x*V[i][j],0)/t)),sum=p.reduce((x,y)=>x+y);
+ return [h,p.map(x=>x/sum)]
+}
+function train(){
+ for(let epoch=0;epoch<65;epoch++)for(let line of data){
+ let a=8,b=8;
+ for(let c of line){let y=Number(c)-1,[h,p]=forward(a,b),lr=.06/(1+.04*epoch);p[y]--;
+ for(let i=0;i<12;i++){let d=0;for(let j=0;j<8;j++){d+=V[i][j]*p[j];V[i][j]-=lr*p[j]*h[i]}
+ d*=lr*(1-h[i]*h[i]); W[a][i]-=d; W[b+9][i]-=d}
+ a=b;b=y}
+ }}
+train();
+let notes=[],buf,ctx,src,start,clock,sec,k,key;
+function draw(a=[],n=0){
+ $('grid').innerHTML=Array.from({length:16},(_,j)=>'<div class="col">'+names.map((_,i)=>'<i style="background:'+(7-i===a[j]?(j<n?'#ffc687':j===15?'#b9a6ff':'#70e8ca'):'')+'"></i>').join('')+(names[a[j]]||j+1)+'</div>').join('')
+}
+draw();$('stats').textContent='共 16 格　／　等待生成';
+function stop(){if(src){src.onended=null;src.stop();src=null}clearInterval(clock);document.querySelectorAll('.active').forEach(x=>x.classList.remove('active'));$('play').textContent='▶　試聽'}
+function clearSong(){stop();notes=[];draw();$('play').disabled=$('save').disabled=true;$('stats').textContent='共 16 格　／　等待生成';$('msg').textContent='設定已更新，請按「生成旋律」。'}
+document.querySelectorAll('input,select').forEach(x=>x.oninput=clearSong);
+$('go').onclick=()=>{
+ clearSong();let a=$('prefix').value.trim().toUpperCase().split(/[ ,，、]+/).map(x=>names.indexOf(x));
+ if(a.length>4||a.includes(-1)){ $('msg').textContent='請輸入 1 至 4 個可用音名，例如 C D E。';return}
+ key=Number($('seed').value);if(!$('seed').value||!Number.isInteger(key)||key<0||key>9999){$('msg').textContent='種子必須是 0 到 9999 的整數。';return}
+ k=a.length;let rng=rand(key);sec=parseInt($('secs').value);
+ while(a.length<15){let p=forward(a.at(-2)??8,a.at(-1),+$('temp').value)[1],u=rng(),i=0;while(i<7&&u>p[i])u-=p[i++];a.push(i)}
+ a.push(0);notes=a;draw(a,k);buf=sound(a,sec);$('play').disabled=$('save').disabled=false;
+ $('stats').textContent=sec+' 秒　／　起始 '+k+' 音　＋　模型續寫 '+(15-k)+' 音　＋　尾音 C';
+ $('msg').textContent='已生成　'+a.map(i=>names[i]).join('  ·  ')
+};
+function sound(a,s){
+ let N=24000*s,L=N/16,v=new DataView(new ArrayBuffer(44+2*N));
+ const str=(p,t)=>[...t].forEach((x,i)=>v.setUint8(p+i,x.charCodeAt(0))),w=(p,x)=>v.setUint32(p,x,true);
+ str(0,'RIFF');w(4,36+2*N);str(8,'WAVEfmt ');w(16,16);w(20,65537);w(24,24000);w(28,48000);w(32,1048578);str(36,'data');w(40,2*N);
+ for(let i=0;i<N;i++){let j=Math.floor(i/L),t=i%L/24000,f=440*2**(([0,2,4,5,7,9,11,12][a[j]]-9)/12),x=2*Math.PI*f*t;
+ let env=Math.min(1,t*150,(L/24000-t)*14)*Math.exp(-4*t);
+ v.setInt16(44+2*i,18000*env*(Math.sin(x)+.24*Math.sin(2*x)+.1*Math.sin(3*x)),true)}
+ return v.buffer
+}
+$('play').onclick=async()=>{if(src){stop();return}ctx??=new AudioContext();await ctx.resume();let old=buf,decoded=await ctx.decodeAudioData(buf.slice(0));if(old!==buf||!notes.length||src)return;src=ctx.createBufferSource();src.buffer=decoded;src.connect(ctx.destination);src.onended=stop;start=ctx.currentTime;src.start();$('play').textContent='■　停止';clock=setInterval(()=>document.querySelectorAll('.col').forEach((x,i)=>x.classList.toggle('active',i===Math.floor((ctx.currentTime-start)*16/sec))),25)};
+$('save').onclick=()=>{let a=document.createElement('a');a.download='Loop16-'+sec+'s-'+key+'.wav';a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+</script></html>
